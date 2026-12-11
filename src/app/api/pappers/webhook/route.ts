@@ -10,6 +10,12 @@ export const runtime = 'nodejs'
  */
 export async function POST(req: NextRequest) {
   try {
+    // Refuser les événements si le secret du fournisseur n'est pas configuré.
+    const signature = req.headers.get('x-pappers-signature') || req.headers.get('x-api-token')
+    if (!process.env.PAPPERS_WEBHOOK_SECRET?.trim() || signature !== process.env.PAPPERS_WEBHOOK_SECRET) {
+      return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
+    }
+
     const payload = (await req.json()) as {
       reference?: string
       statut?: string
@@ -23,11 +29,6 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'reference manquante' }, { status: 400 })
     }
 
-    // Auth facultative : token dans header
-    const signature = req.headers.get('x-pappers-signature') || req.headers.get('x-api-token')
-    if (process.env.PAPPERS_WEBHOOK_SECRET && signature !== process.env.PAPPERS_WEBHOOK_SECRET) {
-      return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
-    }
 
     const sb = createClient(
       process.env.NEXT_PUBLIC_SUPABASE_URL!,

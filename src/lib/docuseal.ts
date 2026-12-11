@@ -1,3 +1,5 @@
+import { createHmac, timingSafeEqual } from 'node:crypto'
+
 /**
  * DocuSeal client — signature électronique FranceConnect+ / eIDAS
  * Docs : https://www.docuseal.com/docs/api
@@ -123,25 +125,14 @@ export async function getSubmission(id: number): Promise<DocuSealSubmission | nu
   }
 }
 
-/** Vérifie la signature HMAC d'un webhook DocuSeal (header X-DocuSeal-Signature) */
+/** Vérifie le format horodaté HMAC de DocuSeal sur le corps brut, avant toute action. */
 export async function verifyWebhook(payload: string, signature: string | null): Promise<boolean> {
   const secret = process.env.DOCUSEAL_WEBHOOK_SECRET
-  if (!secret || !signature) return !secret // si pas de secret configuré, on accepte
-  try {
-    const enc = new TextEncoder()
-    const key = await crypto.subtle.importKey(
-      'raw',
-      enc.encode(secret),
-      { name: 'HMAC', hash: 'SHA-256' },
-      false,
-      ['sign']
-    )
-    const sig = await crypto.subtle.sign('HMAC', key, enc.encode(payload))
-    const hex = Array.from(new Uint8Array(sig))
-      .map((b) => b.toString(16).padStart(2, '0'))
-      .join('')
-    return hex === signature.replace(/^sha256=/, '')
-  } catch {
-    return false
-  }
+  if (!secret?.trim() || !signature) return false
+  const match = /^(\d{1,12})\.([a-f0-9]{64})$/.exec(signature)
+  if (!match) return false
+  const [, timestamp, digest] = match
+  if (Math.abs(Date.now() / 1000 - Number(timestamp)) > 300) return false
+  const expected = createHmac('sha256', secret).update(`${timestamp}.${payload}`).digest()
+  return timingSafeEqual(expected, Buffer.from(digest, 'hex'))
 }
